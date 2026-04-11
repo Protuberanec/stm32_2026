@@ -1,0 +1,7 @@
+*.elf
+*.map
+*.o
+*.lst
+*.txt
+*.pdf
+*.launch
