@@ -22,4 +22,7 @@
 #define	BTN_2	//pd2
 #define	BTN_3	//pc12
 
+#define SET_AF(num_pin, num_af)	(num_af << ((num_pin & 0x07) *4))
+#define	SET_AF1(num_pin, num_af) (num_af << ((num_pin > 7 ? num_pin - 8 : num_pin) * 4))
+
 #endif /* GLOBAL_H_ */

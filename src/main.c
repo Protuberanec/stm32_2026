@@ -30,6 +30,8 @@ SOFTWARE.
 /* Includes */
 #include "stm32f3xx.h"
 
+#include "ring_buffer.h"
+
 /* Private macro */
 /* Private variables */
 /* Private function prototypes */
@@ -43,51 +45,330 @@ SOFTWARE.
 **===========================================================================
 */
 
+
+
 int count = 0;
 
 void blink_init() {
 	RCC->AHBENR |= RCC_AHBENR_GPIOCEN;
 	GPIOC->MODER |= GPIO_MODER_MODER7_0;
 	GPIOC->MODER |= GPIO_MODER_MODER6_0;
+//	for (;;) {
+//		GPIOC->BSRRH = GPIO_BSRR_BS_6;
+//		for (int i = 0; i < 100000; i++);
+//		GPIOC->BSRRL = GPIO_BSRR_BS_6;
+//		for (int i = 0; i < 100000; i++);
+//	}
 }
 
 void key_init() {
 	RCC->AHBENR |= RCC_AHBENR_GPIOBEN;
 	GPIOB->MODER &= ~GPIO_MODER_MODER3;
 	GPIOB->PUPDR |= GPIO_PUPDR_PUPDR3_0;
+
+	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+	SYSCFG->EXTICR[0] |= SYSCFG_EXTICR1_EXTI3_PB;
+	EXTI->IMR |= EXTI_IMR_MR3;
+	EXTI->FTSR |= EXTI_FTSR_TR3;
+	EXTI->RTSR |= EXTI_RTSR_TR3;
+
+	NVIC_EnableIRQ(EXTI3_IRQn);
 }
 
 void blink_led() {
-	if (count < 100000) {
-		return;
-	}
-	count = 0;
 	GPIOC->ODR ^= GPIO_ODR_7;
+//	if (TIM15->CNT < 4000) {
+//		GPIOC->BSRRL = GPIO_BSRR_BS_7;
+//		return;
+//	}
+//	GPIOC->BSRRH = GPIO_BSRR_BS_7;
 }
 
 void process_key() {
 	if ((GPIOB->IDR & GPIO_IDR_3) != GPIO_IDR_3) {
 		GPIOC->ODR ^= GPIO_ODR_6;
 	}
+}
 
+void tim4_init() {
+	RCC->APB1ENR |= RCC_APB1ENR_TIM4EN; // 1 << 16, 0x010000
+
+	TIM4->ARR = 8000;
+	TIM4->PSC = 1000;
+
+	TIM4->DIER |= TIM_DIER_UIE;
+	NVIC_SetPriority(TIM4_IRQn, 2);
+	NVIC_EnableIRQ(TIM4_IRQn);
+
+	TIM4->CR1 |= TIM_CR1_CEN;	// 1 << 0, 0x01, 1
+}
+
+void TIM4_IRQHandler() {
+	TIM4->SR &= ~TIM_SR_UIF;
+	blink_led();
+}
+
+void usart1_init() {
+	RCC->AHBENR |= RCC_AHBENR_GPIOCEN;
+	GPIOC->MODER |= GPIO_MODER_MODER10_1 | GPIO_MODER_MODER11_1;	//AF7
+	GPIOC->AFR[1] |= (7 << 8) | (7 << 12);	//0x7700
+
+	RCC->APB1ENR |= RCC_APB1ENR_USART3EN;
+
+	USART3->CR1 |= USART_CR1_RE;
+	USART3->CR1 |= USART_CR1_TE;
+
+	USART3->CR1 |= USART_CR1_RXNEIE;
+//	USART3->CR1 |= USART_CR1_TXEIE;	//dangerous
+
+
+
+	USART3->CR1 |= USART_CR1_UE;
+}
+
+//#define SET_AF(num_pin, num_af) ....
+void pwm_port_init() {
+	RCC->AHBENR |= RCC_AHBENR_GPIOBEN;
+	GPIOB->MODER &= ~GPIO_MODER_MODER4;
+	GPIOB->MODER |= GPIO_MODER_MODER4_1;
+	GPIOB->AFR[0] &= ~GPIO_AFRL_AFRL4;
+	GPIOB->AFR[0] |= 2 << 16;	//pb4 af 2
+}
+
+void set_pwm_ccr(unsigned char num_ch, unsigned short ccr) {
+
+}
+
+void set_pwm_tim3ch1(unsigned short new_ccr) {
+	TIM3->CCR1 = new_ccr;
+}
+
+void tim3_init_pwm() {
+	pwm_port_init();
+	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
+	TIM3->ARR = 4000;
+	TIM3->PSC = 1;
+
+	TIM3->CCMR1 |= TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1M_2;	//pwm1
+	TIM3->CCER |= TIM_CCER_CC1E;
+//	TIM3->CCER |= TIM_CCER_CC1P;
+
+
+	TIM3->CR1 |= TIM_CR1_CEN;
+}
+
+
+
+void tim6_init() {
+	RCC->APB1ENR |= RCC_APB1ENR_TIM6EN;
+	TIM6->ARR = 8000;
+	TIM6->PSC = 100;
+
+	TIM6->DIER |= TIM_DIER_UIE;
+	NVIC_EnableIRQ(TIM6_DAC1_IRQn);
+
+	TIM6->CR1 |= TIM_CR1_CEN;
+}
+
+void usart2_init_mirea() {
+	RCC->AHBENR |= RCC_AHBENR_GPIOAEN;
+	GPIOA->MODER |= GPIO_MODER_MODER3_1 | GPIO_MODER_MODER2_1;
+	GPIOA->AFR[0] = (7 << 8) | (7 << 12);
+
+	RCC->APB1ENR |= RCC_APB1ENR_USART2EN;
+	USART2->CR1 |= USART_CR1_TE | USART_CR1_RE;
+	USART2->BRR = SystemCoreClock / 115200;
+
+	USART2->CR1 |= USART_CR1_RXNEIE;
+	NVIC_EnableIRQ(USART2_IRQn);
+
+	USART2->CR1 |= USART_CR1_UE;
+}
+
+int usart2_send(uint8_t data) {
+	if(!(USART2->ISR & USART_ISR_TXE)) {
+		return -1;
+	}
+	USART2->TDR = data;
+	return 1;
+}
+
+
+
+#define SET_AF(num_pin, num_af)	(num_af << ((num_pin & 0x07) *4))
+#define	SET_AF1(num_pin, num_af) (num_af << ((num_pin > 7 ? num_pin - 8 : num_pin) * 4))
+
+int usart3_init_mirea() {
+	usart3_init();
+
+}
+
+int send_data(uint8_t data) {
+	if ((USART2->ISR & USART_ISR_TXE) != USART_ISR_TXE) {
+		return -1;
+	}
+
+	USART2->TDR = data;
+	return 1;
+}
+
+void task_sendUSART() {
+	return;
+	static uint8_t data = 0x00;
+	if (send_data(data) == 1) {
+		data++;
+	}
+}
+
+void no_task(char* a, int b) {}
+
+void task_changF(char* data, int size) {
+	int f = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
+	int num_channel = data[4];
+
+//	switch (num_channel) { }
+	TIM3->PSC = 1;
+	TIM3->ARR = SystemCoreClock / (f * TIM3->PSC);
+}
+
+
+void task_changD(char* c, int c1) {}
+
+void (*tasks_cmd[255])(char* cmd, int size) = {no_task, task_changF, task_changD, no_task};
+
+void task_processRxBuffer() {
+	char element;
+	if (buffer_getFromBegin(&RxBuffer, &element)) {
+		return;
+	}
+
+	static char cmd[8];
+	static int cur_pos = 0;
+	static int status = 0;
+	static char xors = 0;
+
+	xors ^= element;
+
+	switch(status) {
+	case 0 :
+		if (element == 0x7C) {
+			cur_pos = 0;
+			status = 1;
+			xors = 0;
+		}
+		break;
+	case 1 :
+		cmd[cur_pos] = element;
+		++cur_pos;
+		status = 2;
+		break;
+	case 2 :
+		cmd[cur_pos] = element;
+		++cur_pos;
+		if (cur_pos > (8 - 3)) {
+			status = 3;
+		}
+		break;
+	case 3 :
+		status = 0;
+		if (xors != 0) {
+			//blink led
+			break;
+		}
+		tasks_cmd[cmd[0]](cmd, 8);
+		break;
+	default :
+		status = 0;
+		break;
+	}
 }
 
 int main(void)
 {
-	blink_init();
-	key_init();
+//	tim3_init_pwm();
+//	tim6_init();
+
+//	usart2_init_bmstu();
+//	usart2_init();
+
+	usart3_init_mirea();
 
 	while(1) {
-		count++;
-		blink_led();
-		process_key();
+		task_processRxBuffer();
+//		task_sendUSART();
+//		set_pwm_tim3ch1(ccr);
+	}
+
+	return 0;
+//	blink_init();
+//	key_init();
+//	tim4_init();
+
+	RCC->AHBENR |= RCC_AHBENR_GPIOAEN;
+	GPIOA->MODER |= GPIO_MODER_MODER10_0;
+
+//	int a = 0;
+	while(1) {
+
+		GPIOA->ODR ^= GPIO_ODR_10;
+		for (int i = 0; i < 1000; i++) {
+//			a = a + 10;	//1.6ms
+//			a = a * 10;	//2.0ms
+//			a = a << 1;	//1.61
+//			a = a / 10; //2.2ms
+//			a = a % 3;	//4.7ms
+//			a = a / 3; //2.13
+
+		}
+
+//		process_key();
 	}
 
 	return 0;
 }
 
+void EXTI3_IRQHandler() {
+	if ((EXTI->PR & EXTI_PR_PR3) == EXTI_PR_PR3) {
+		EXTI->PR |= EXTI_PR_PR3;
 
+		if ((GPIOB->IDR & GPIO_IDR_3) == GPIO_IDR_3) {
+			GPIOC->ODR |= GPIO_ODR_6;
+		}
+		if ((GPIOB->IDR & GPIO_IDR_3) != GPIO_IDR_3) {
+			GPIOC->ODR &= ~GPIO_ODR_6;
+		}
+	}
+}
 
+void TIM6_DAC_IRQHandler() {
+	TIM6->SR &= ~TIM_SR_UIF;
+	static unsigned short current_ccr = 100;
+	set_pwm_tim3ch1(current_ccr);
+	current_ccr += 100;
+
+	if (current_ccr > 4000) {
+		current_ccr = 0;
+	}
+}
+
+void USART2_IRQHandler() {
+	if ((USART2->ISR & USART_ISR_RXNE) == USART_ISR_RXNE) {
+		uint8_t data = USART2->RDR;
+//		buffer_putToEnd(&buffer_rx, data);
+	}
+
+	if ((USART2->ISR & USART_ISR_TXE) == USART_ISR_TXE) {
+		int a = 10;
+		a++;
+//		USART2->TDR = 0x0a;
+//		if (buffer_empty(&tx_buf) == 0) {
+//			USART2->TDR = buffer_getFromFront(&tx_buf);
+//		}
+//		else {
+//			USART2->CR1 &= ~USART_CR1_TXEIE;
+//		}
+	}
+}
 
 
 
